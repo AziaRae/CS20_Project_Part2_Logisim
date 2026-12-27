@@ -1,0 +1,45 @@
+# PROGRAM_COUNTER: 9-bit PC register. Starts at 0, loads J on a rising clock edge when SET_COUNT=1, holds when SET_COUNT=0, and ignores J while the clock is steady. One walking 1 per bit detects swapped or shorted bits.
+J8 J7 J6 J5 J4 J3 J2 J1 J0 SET_COUNT CLK Q8 Q7 Q6 Q5 Q4 Q3 Q2 Q1 Q0 <set> <seq>
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1  # reset
+1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 1 2  # set up, no edge yet
+1 1 1 1 1 1 1 1 1 0 1 0 0 0 0 0 0 0 0 0 1 3  # hold
+0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 4  # J changes, clock high
+0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 1 5  # set up, no edge yet
+0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 1 1 6  # load
+1 1 1 1 1 1 1 1 0 1 1 0 0 0 0 0 0 0 0 1 1 7  # J changes, clock high
+0 0 0 0 0 0 0 1 0 1 0 0 0 0 0 0 0 0 0 1 1 8  # set up, no edge yet
+0 0 0 0 0 0 0 1 0 1 1 0 0 0 0 0 0 0 1 0 1 9  # load
+1 1 1 1 1 1 1 0 1 1 1 0 0 0 0 0 0 0 1 0 1 10  # J changes, clock high
+0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 0 1 0 1 11  # set up, no edge yet
+0 0 0 0 0 0 1 0 0 1 1 0 0 0 0 0 0 1 0 0 1 12  # load
+1 1 1 1 1 1 0 1 1 1 1 0 0 0 0 0 0 1 0 0 1 13  # J changes, clock high
+0 0 0 0 0 1 0 0 0 1 0 0 0 0 0 0 0 1 0 0 1 14  # set up, no edge yet
+0 0 0 0 0 1 0 0 0 1 1 0 0 0 0 0 1 0 0 0 1 15  # load
+1 1 1 1 1 0 1 1 1 1 1 0 0 0 0 0 1 0 0 0 1 16  # J changes, clock high
+0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 1 0 0 0 1 17  # set up, no edge yet
+0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 18  # load
+1 1 1 1 0 1 1 1 1 1 1 0 0 0 0 1 0 0 0 0 1 19  # J changes, clock high
+0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 1 20  # set up, no edge yet
+0 0 0 1 0 0 0 0 0 1 1 0 0 0 1 0 0 0 0 0 1 21  # load
+1 1 1 0 1 1 1 1 1 1 1 0 0 0 1 0 0 0 0 0 1 22  # J changes, clock high
+0 0 1 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 1 23  # set up, no edge yet
+0 0 1 0 0 0 0 0 0 1 1 0 0 1 0 0 0 0 0 0 1 24  # load
+1 1 0 1 1 1 1 1 1 1 1 0 0 1 0 0 0 0 0 0 1 25  # J changes, clock high
+0 1 0 0 0 0 0 0 0 1 0 0 0 1 0 0 0 0 0 0 1 26  # set up, no edge yet
+0 1 0 0 0 0 0 0 0 1 1 0 1 0 0 0 0 0 0 0 1 27  # load
+1 0 1 1 1 1 1 1 1 1 1 0 1 0 0 0 0 0 0 0 1 28  # J changes, clock high
+1 0 0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 1 29  # set up, no edge yet
+1 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 1 30  # load
+0 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 1 31  # J changes, clock high
+1 1 1 1 1 1 1 1 1 1 0 1 0 0 0 0 0 0 0 0 1 32  # set up, no edge yet
+1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 33  # load
+0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 34  # J changes, clock high
+0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 35  # set up, no edge yet
+0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 36  # hold
+1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 37  # J changes, clock high
+1 0 1 0 1 0 1 0 1 1 0 1 1 1 1 1 1 1 1 1 1 38  # set up, no edge yet
+1 0 1 0 1 0 1 0 1 1 1 1 0 1 0 1 0 1 0 1 1 39  # load
+0 1 0 1 0 1 0 1 0 1 1 1 0 1 0 1 0 1 0 1 1 40  # J changes, clock high
+0 0 0 0 0 0 0 0 0 1 0 1 0 1 0 1 0 1 0 1 1 41  # set up, no edge yet
+0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 1 42  # load
+1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 1 43  # J changes, clock high

@@ -1,0 +1,15 @@
+# CONTROL: Opcode -> ALU control signals for each instruction, in register and immediate form. JEZ must make the ALU pass B unchanged so that IS_ZERO tests the operand itself. NEG and SUB are assumed meanings of opcodes 5 and 6. The signal combinations are the ones the ALU needs; another combination that gives the same ALU result would also be fine.
+OP[5] ISOLATE ISO_MODE NEG SET_A_ZERO CHOOSE SET_B_OR_VAL
+00001 1 1 0 0 0 0  # MOV
+01001 1 1 0 0 0 1  # MOV immediate
+00010 1 1 0 1 1 0  # XNOR
+01010 1 1 0 1 1 1  # XNOR immediate
+00011 <DC> 0 0 1 1 0  # ADD
+01011 <DC> 0 0 1 1 1  # ADD immediate
+00100 0 1 0 1 0 0  # AND
+01100 0 1 0 1 0 1  # AND immediate
+00101 <DC> 0 1 0 1 0  # NEG
+01101 <DC> 0 1 0 1 1  # NEG immediate
+00110 <DC> 0 1 1 1 0  # SUB
+01110 <DC> 0 1 1 1 1  # SUB immediate
+10000 1 1 0 0 0 0  # JEZ: pass B
