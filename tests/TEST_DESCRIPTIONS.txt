@@ -12,8 +12,8 @@ INCREMENT  (512 rows, load in circuits/PC_TEST.circ)
     and the wrap-around 511 -> 0 are covered.
 
 PROGRAM_COUNTER  (43 rows, load in circuits/PC_TEST.circ)
-    9-bit PC register. Starts at 0, loads J on a rising clock edge when
-    SET_COUNT=1, holds when SET_COUNT=0, and ignores J while the clock is
+    9-bit PC register. Starts at 0, loads NEW_CNT on a rising clock edge when
+    SET_EN=1, holds when SET_EN=0, and ignores NEW_CNT while the clock is
     steady. One walking 1 per bit detects swapped or shorted bits.
 
 ALU32.circ
@@ -49,10 +49,10 @@ ADDER_ISO_32BIT  (84 rows, load in circuits/ALU32_TEST.circ)
     slice boundaries, CIN, and the isolated (bitwise) modes.
 
 ALU_32_BIT  (136 rows, load in circuits/ALU32_TEST.circ)
-    Drives the raw control bits and checks MOV, XNOR, ADD, AND, OR, XOR, NEG
-    and SUB. CONTROL bits as wired: 0=isolation mode, 1=isolate carries,
-    2=negate B, 3=pass A (0 forces A to 0), 4=output sum (0 outputs carries).
-    Independent of the CONTROL circuit, so a failure here is in the ALU.
+    Drives the raw control bits and checks NOT, OR, AND, ADD, NEG, SUB, XOR
+    and pass-B. CONTROL bits: 0=ISOLATE, 1=ISO_MODE, 2=NEG, 3=SET_A_ZERO (0
+    forces A to 0), 4=CHOOSE (0=sum, 1=carries). Independent of the CONTROL
+    circuit, so a failure here is in the ALU.
 
 TWO_COMP_9B  (512 rows, load in circuits/ALU32_TEST.circ)
     9-bit two's complement, all 512 inputs. (Not used by the CPU.)
@@ -80,12 +80,10 @@ IS_ZERO_CIRC  (48 rows, load in circuits/IS_ZERO_TEST.circ)
 CONTROL.circ
 ------------
 
-CONTROL  (13 rows, load in circuits/CONTROL_TEST.circ)
-    Opcode -> ALU control signals for each instruction, in register and
-    immediate form. JEZ must make the ALU pass B unchanged so that IS_ZERO
-    tests the operand itself. NEG and SUB are assumed meanings of opcodes 5
-    and 6. The signal combinations are the ones the ALU needs; another
-    combination that gives the same ALU result would also be fine.
+CONTROL  (12 rows, load in circuits/CONTROL_TEST.circ)
+    Opcode -> ALU control signals for each instruction, in immediate (OP3=0)
+    and register (OP3=1, SET_B_OR_VAL=1) form. ISO_MODE is "don't care" when
+    ISOLATE=0. JEZ is not checked: it tests register A, not the ALU.
 
 INS_TYPE  (64 rows, load in circuits/CONTROL_TEST.circ)
     Full truth table. JUMP=1 only for JEZ (10000) with ZERO=1. STORE=1 only
@@ -128,7 +126,7 @@ RAM_512_BY_32  (115 rows, load in circuits/main_TEST.circ)
     WARNING: needs a lot of memory; may crash Logisim on 8 GB of RAM.
 
 main  (119 rows, load in circuits/main_CPU_TEST.circ)
-    Whole CPU running a 17-word program: MOV, NOP, AND, XNOR, ADD, SUB, NEG,
+    Whole CPU running a 17-word program: NOT, OR, AND, ADD, NEG, SUB, NOP,
     immediates, reading back stored results, JEZ not taken and JEZ taken. The
     instruction memory cannot be loaded in the original, so in the copy it is
     replaced by a ROM holding the program, and output pins are added. Each

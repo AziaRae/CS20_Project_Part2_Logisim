@@ -2116,6 +2116,17 @@
     <a name="circuit" val="ADDER_ISO_32BIT"/>
     <a name="circuitnamedboxfixedsize" val="true"/>
     <a name="simulationFrequency" val="1.0"/>
+    <appear>
+      <rect fill="none" height="60" stroke="#000000" width="220" x="50" y="50"/>
+      <circ-anchor facing="east" x="270" y="60"/>
+      <circ-port dir="in" pin="150,1380" x="50" y="90"/>
+      <circ-port dir="in" pin="150,1420" x="50" y="80"/>
+      <circ-port dir="in" pin="150,1450" x="50" y="100"/>
+      <circ-port dir="in" pin="250,230" x="50" y="60"/>
+      <circ-port dir="in" pin="510,230" x="50" y="70"/>
+      <circ-port dir="out" pin="1170,240" x="270" y="70"/>
+      <circ-port dir="out" pin="1400,230" x="270" y="60"/>
+    </appear>
     <comp lib="0" loc="(1010,1020)" name="Splitter">
       <a name="bit0" val="none"/>
       <a name="bit1" val="none"/>
@@ -2260,13 +2271,13 @@
       <a name="incoming" val="32"/>
       <a name="spacing" val="2"/>
     </comp>
-    <comp lib="0" loc="(150,1390)" name="Pin">
+    <comp lib="0" loc="(150,1380)" name="Pin">
       <a name="appearance" val="NewPins"/>
-      <a name="label" val="ISO_MODE"/>
+      <a name="label" val="ISOLATE"/>
     </comp>
     <comp lib="0" loc="(150,1420)" name="Pin">
       <a name="appearance" val="NewPins"/>
-      <a name="label" val="ISOLATE"/>
+      <a name="label" val="ISO_MODE"/>
     </comp>
     <comp lib="0" loc="(150,1450)" name="Pin">
       <a name="appearance" val="NewPins"/>
@@ -2403,12 +2414,15 @@
     <wire from="(1450,260)" to="(1450,600)"/>
     <wire from="(1470,260)" to="(1470,740)"/>
     <wire from="(1490,260)" to="(1490,880)"/>
+    <wire from="(150,1380)" to="(160,1380)"/>
+    <wire from="(150,1390)" to="(150,1420)"/>
     <wire from="(150,1390)" to="(700,1390)"/>
-    <wire from="(150,1420)" to="(720,1420)"/>
     <wire from="(150,1450)" to="(740,1450)"/>
     <wire from="(1510,260)" to="(1510,1020)"/>
     <wire from="(1530,260)" to="(1530,1160)"/>
     <wire from="(1550,260)" to="(1550,1300)"/>
+    <wire from="(160,1380)" to="(160,1420)"/>
+    <wire from="(160,1420)" to="(720,1420)"/>
     <wire from="(260,250)" to="(260,300)"/>
     <wire from="(260,300)" to="(790,300)"/>
     <wire from="(280,250)" to="(280,440)"/>
@@ -3397,6 +3411,10 @@
       <a name="width" val="4"/>
     </comp>
     <comp lib="0" loc="(930,300)" name="Splitter">
+      <a name="bit0" val="3"/>
+      <a name="bit1" val="2"/>
+      <a name="bit2" val="1"/>
+      <a name="bit3" val="0"/>
       <a name="facing" val="west"/>
       <a name="fanout" val="4"/>
       <a name="incoming" val="4"/>

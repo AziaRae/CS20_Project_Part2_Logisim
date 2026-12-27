@@ -17,6 +17,7 @@ Generated (the original .circ files are never modified):
 By hand: open the copy in tests/circuits, open the circuit under test, then
 Simulate > Test Vector > Load Vector.
 """
+import contextlib
 import random
 import re
 import shutil
@@ -37,34 +38,36 @@ DC = "<DC>"                      # "don't care" output
 rng = random.Random(20)          # fixed seed: same vectors every time
 
 # --------------------------------------------------------------------------
-# Instruction set, inferred from the circuits. CHECK THIS AGAINST YOUR SPEC.
-#   instruction = opcode[31:27] dest/target[26:18] srcA[17:9] srcB/imm[8:0]
-#   opcode bit 3 = 1 selects the 9-bit zero-extended immediate instead of M[srcB]
-# NEG and SUB are ASSUMPTIONS: CONTROL raises NEG for them, but what the circuit
-# computes today (0 and A & -B) is not a plausible instruction.
+# Instruction set, inferred from CONTROL, INS_TYPE and main.
+# CHECK THIS AGAINST YOUR SPEC.
+#   instruction = srcB/imm[31:23] srcA[22:14] dest/target[13:5] opcode[4:0]
+#   main connects bit 0 of every bus to the HIGHEST numbered memory pin: bit 0 of
+#   the instruction is O31/I31 and bit 0 of an address is A08.
+#   opcode bit 3 = 1: second operand is M[srcB]; 0: 9-bit zero-extended immediate
+#   JEZ jumps to target when M[srcA] is 0
 # --------------------------------------------------------------------------
-NOP, MOV, XNOR, ADD, AND, NEG, SUB = range(7)
-IMM = 0b01000
+NOP, NOT, OR, AND, ADD, NEG, SUB = range(7)
+REG = 0b01000
 JEZ = 0b10000
 
 ALU_FUNCTION = {
-    MOV: lambda a, b: b,
-    XNOR: lambda a, b: ~(a ^ b) & M32,
-    ADD: lambda a, b: (a + b) & M32,
+    NOT: lambda a, b: ~b & M32,
+    OR: lambda a, b: a | b,
     AND: lambda a, b: a & b,
+    ADD: lambda a, b: (a + b) & M32,
     NEG: lambda a, b: -b & M32,
     SUB: lambda a, b: (a - b) & M32,
 }
-# CONTROL outputs in pin order: ISOLATE ISO_MODE NEG SET_A_ZERO CHOOSE.
-# In the wiring that exists, the pin called ISOLATE drives the adder's ISO_MODE
-# and vice versa, so column 1 is really the mode and column 2 the isolate signal.
+OP_NAMES = {NOT: "NOT", OR: "OR", AND: "AND", ADD: "ADD", NEG: "NEG", SUB: "SUB"}
+# CONTROL outputs: ISOLATE ISO_MODE NEG SET_A_ZERO CHOOSE.
+# SET_A_ZERO is active low (0 forces A to 0). CHOOSE: 0 = sum, 1 = carries.
 CONTROL_SIGNALS = {
-    MOV: (1, 1, 0, 0, 0),        # 0 OR B
-    XNOR: (1, 1, 0, 1, 1),
-    ADD: (DC, 0, 0, 1, 1),
-    AND: (0, 1, 0, 1, 0),
-    NEG: (DC, 0, 1, 0, 1),       # 0 + (-B)
-    SUB: (DC, 0, 1, 1, 1),       # A + (-B)
+    NOT: (1, 1, 0, 0, 0),        # sum with carries forced to 1:   0 XNOR B
+    OR: (1, 1, 0, 1, 1),         # carries with carry-in forced to 1
+    AND: (1, 0, 0, 1, 1),        # carries with carry-in forced to 0
+    ADD: (0, DC, 0, 1, 0),
+    NEG: (0, DC, 1, 0, 0),       # 0 + (-B)
+    SUB: (0, DC, 1, 1, 0),       # A + (-B)
 }
 
 # --------------------------------------------------------------------------
@@ -93,19 +96,12 @@ def decoder_pins(x, first_y, n):
 
 
 LABELS = {
-    ("PC", "PROGRAM_COUNTER"): column(
-        830, (130, 280, 430, 580, 730, 880, 1030, 1180, 1290), "Q%d", 8),
-    ("PC", "INCREMENT"): {
-        **column(390, range(130, 911, 130), "I%d", 8),
-        (380, 1040): "I1", (380, 1090): "I0",
-        **column(570, (*range(110, 891, 130), 1020, 1090), "O%d", 8)},
     ("ALU32", "AND_9B"): {
         **column(160, range(120, 761, 80), "A%d", 8),
         **column(160, range(840, 1001, 20), "B%d", 8),
         **column(550, range(140, 781, 80), "C%d", 8)},
     ("BIT_EXTENDER", "EXTENDER"): {(580, 220): "IN", (590, 290): "OUT"},
     ("IS_ZERO", "IS_ZERO_CIRC"): {(190, 1450): "IN"},
-    ("CONTROL", "CONTROL"): {(420, 430): "OP"},
     ("CONTROL", "STATUS_CODES"): row(range(70, 691, 20), 110, "I%02d", 31),
     ("RAM_ROW_2", "RAM_ROW_2"): {
         (15170, 1490 + 50 * i): "O%02d" % i for i in range(32)},
@@ -206,26 +202,26 @@ def adder(a, b, iso_mode, isolate, cin, width):
 # PC.circ
 # --------------------------------------------------------------------------
 def pc_tests():
-    t = Test("INCREMENT", "PC", names("I%d", 9) + names("O%d", 9), """
+    t = Test("INCREMENT", "PC", ["CUR[9]", "INC[9]"], """
         Adds 1 to the 9-bit PC. All 512 inputs are checked, so every carry
         chain and the wrap-around 511 -> 0 are covered.""")
     for v in range(512):
-        t.add(*bits(v, 9), *bits((v + 1) % 512, 9))
+        t.add(v, (v + 1) % 512)
 
     t = Test("PROGRAM_COUNTER", "PC",
-             names("J%d", 9) + ["SET_COUNT", "CLK"] + names("Q%d", 9), """
-        9-bit PC register. Starts at 0, loads J on a rising clock edge when
-        SET_COUNT=1, holds when SET_COUNT=0, and ignores J while the clock is
+             ["NEW_CNT[9]", "SET_EN", "CLK", "CUR_CNT[9]"], """
+        9-bit PC register. Starts at 0, loads NEW_CNT on a rising clock edge
+        when SET_EN=1, holds when SET_EN=0, and ignores NEW_CNT while the clock is
         steady. One walking 1 per bit detects swapped or shorted bits.""")
     t.begin()
     q = 0
-    t.step(*bits(0, 9), 0, 0, *bits(0, 9), note="reset")
+    t.step(0, 0, 0, 0, note="reset")
     for j, load in [(511, 0)] + [(1 << i, 1) for i in range(9)] + [
             (511, 1), (0, 0), (0b101010101, 1), (0, 1)]:
-        t.step(*bits(j, 9), load, 0, *bits(q, 9), note="set up, no edge yet")
+        t.step(j, load, 0, q, note="set up, no edge yet")
         q = j if load else q
-        t.step(*bits(j, 9), load, 1, *bits(q, 9), note="load" if load else "hold")
-        t.step(*bits(j ^ 511, 9), load, 1, *bits(q, 9), note="J changes, clock high")
+        t.step(j, load, 1, q, note="load" if load else "hold")
+        t.step(j ^ 511, load, 1, q, note="input changes, clock high")
 
 
 # --------------------------------------------------------------------------
@@ -290,15 +286,15 @@ def alu_tests():
             t.add(a, b, m, iso, cin, *adder(a, b, m, iso, cin, 32))
 
     t = Test("ALU_32_BIT", "ALU32", ["A[32]", "B[32]", "CONTROL[5]", "ALU[32]"], """
-        Drives the raw control bits and checks MOV, XNOR, ADD, AND, OR, XOR, NEG
-        and SUB. CONTROL bits as wired: 0=isolation mode, 1=isolate carries,
-        2=negate B, 3=pass A (0 forces A to 0), 4=output sum (0 outputs carries).
-        Independent of the CONTROL circuit, so a failure here is in the ALU.""")
+        Drives the raw control bits and checks NOT, OR, AND, ADD, NEG, SUB, XOR
+        and pass-B. CONTROL bits: 0=ISOLATE, 1=ISO_MODE, 2=NEG, 3=SET_A_ZERO (0
+        forces A to 0), 4=CHOOSE (0=sum, 1=carries). Independent of the CONTROL
+        circuit, so a failure here is in the ALU.""")
     functions = {
-        "MOV": (0b00011, lambda a, b: b), "XNOR": (0b11011, ALU_FUNCTION[XNOR]),
-        "ADD": (0b11000, ALU_FUNCTION[ADD]), "AND": (0b01010, ALU_FUNCTION[AND]),
-        "OR": (0b01011, lambda a, b: a | b), "XOR": (0b11010, lambda a, b: a ^ b),
-        "NEG": (0b10100, ALU_FUNCTION[NEG]), "SUB": (0b11100, ALU_FUNCTION[SUB])}
+        "NOT": (0b00011, ALU_FUNCTION[NOT]), "OR": (0b11011, ALU_FUNCTION[OR]),
+        "AND": (0b11001, ALU_FUNCTION[AND]), "ADD": (0b01000, ALU_FUNCTION[ADD]),
+        "NEG": (0b00100, ALU_FUNCTION[NEG]), "SUB": (0b01100, ALU_FUNCTION[SUB]),
+        "XOR": (0b01001, lambda a, b: a ^ b), "pass B": (0b10011, lambda a, b: b)}
     for op, (control, function) in functions.items():
         for a, b in pairs(8):
             t.add(a, b, control, function(a, b), note=op)
@@ -344,24 +340,19 @@ def small_tests():
 def control_tests():
     t = Test("CONTROL", "CONTROL", ["OP[5]", "ISOLATE", "ISO_MODE", "NEG",
                                     "SET_A_ZERO", "CHOOSE", "SET_B_OR_VAL"], """
-        Opcode -> ALU control signals for each instruction, in register and
-        immediate form. JEZ must make the ALU pass B unchanged so that IS_ZERO
-        tests the operand itself. NEG and SUB are assumed meanings of opcodes 5
-        and 6. The signal combinations are the ones the ALU needs; another
-        combination that gives the same ALU result would also be fine.""")
+        Opcode -> ALU control signals for each instruction, in immediate (OP3=0)
+        and register (OP3=1, SET_B_OR_VAL=1) form. ISO_MODE is "don't care" when
+        ISOLATE=0. JEZ is not checked: it tests register A, not the ALU.""")
     for op, signals in CONTROL_SIGNALS.items():
-        name = [k for k, v in globals().items() if k.isupper() and v is op][0]
-        t.add(op, *signals, 0, note=name)
-        t.add(op | IMM, *signals, 1, note=name + " immediate")
-    t.add(JEZ, *CONTROL_SIGNALS[MOV], 0, note="JEZ: pass B")
+        t.add(op, *signals, 0, note=OP_NAMES[op] + " immediate")
+        t.add(op | REG, *signals, 1, note=OP_NAMES[op] + " register")
 
-    t = Test("INS_TYPE", "CONTROL", ["OP4", "OP3", "OP2", "OP1", "OP0", "ZERO",
-                                     "JUMP", "STORE"], """
+    t = Test("INS_TYPE", "CONTROL", ["OP[5]", "ZERO", "JUMP", "STORE"], """
         Full truth table. JUMP=1 only for JEZ (10000) with ZERO=1. STORE=1 only
         for opcodes x1..x6 with OP4=0; NOP, 7 and all OP4=1 codes never write.""")
     for op in range(32):
         for zero in (0, 1):
-            t.add(*bits(op, 5), zero, int(op == JEZ and zero),
+            t.add(op, zero, int(op == JEZ and zero),
                   int(op < 16 and 1 <= op % 8 <= 6))
 
     t = Test("STATUS_CODES", "CONTROL", names("I%02d", 32) + ["SIGN", "ZERO"], """
@@ -370,19 +361,19 @@ def control_tests():
     for v in words(8) + [1 << i for i in range(32)]:
         t.add(*bits(v, 32), v >> 31, int(v == 0))
 
-    t = Test("SEQUENCER", "CONTROL", ["CNT1", "CNT0", "STORE", "FETCH_B",
-                                      "FETCH_A", "FETCH_INS"], """
+    t = Test("SEQUENCER", "CONTROL", ["CNT[2]", "STORE", "FETCH_B", "FETCH_A",
+                                      "FETCH_INS"], """
         2-to-4 decoder: count 0/1/2/3 activates exactly one of FETCH_INS,
         FETCH_A, FETCH_B, STORE.""")
     for n in range(4):
-        t.add(*bits(n, 2), *bits(1 << n, 4))
+        t.add(n, *bits(1 << n, 4))
 
-    t = Test("STEP_COUNTER", "CONTROL", ["CLK", "CNT1", "CNT0"], """
+    t = Test("STEP_COUNTER", "CONTROL", ["CLK", "CNT[2]"], """
         2-bit counter. Starts at 0, advances only on rising edges and wraps
         3 -> 0; three full instruction cycles are simulated.""")
     t.begin()
     for n in range(24):
-        t.step(n % 2, *bits((n + 1) // 2 % 4, 2))
+        t.step(n % 2, (n + 1) // 2 % 4)
 
 
 # --------------------------------------------------------------------------
@@ -468,43 +459,44 @@ def memory_tests():
 # --------------------------------------------------------------------------
 # main: run a small program on the whole CPU
 # --------------------------------------------------------------------------
+Z = 500                              # never written, so M[Z] = 0
 PROGRAM = {                          # address: (op, dest/target, srcA, srcB/imm)
-    0: (MOV | IMM, 1, 0, 5),         # M[1] = 5
-    1: (MOV | IMM, 2, 0, 3),         # M[2] = 3
-    2: (MOV, 511, 0, 1),             # M[511] = M[1]
-    3: (NOP, 1, 1, 2),               # must not change M[1]
-    4: (AND, 5, 1, 2),               # M[5] = 5 & 3
-    5: (XNOR, 6, 1, 2),              # M[6] = ~(5 ^ 3)
-    6: (AND | IMM, 7, 6, 0x1FF),     # M[7] = M[6] & 511
-    7: (ADD, 3, 1, 2),               # M[3] = 5 + 3
-    8: (ADD | IMM, 4, 511, 0x1FF),   # M[4] = M[511] + 511
-    9: (SUB, 8, 1, 2),               # M[8] = 5 - 3      (assumed opcode)
-    10: (NEG, 9, 0, 2),              # M[9] = -3         (assumed opcode)
-    11: (MOV, 12, 0, 3),             # read back the stored sum
-    12: (JEZ, 15, 1, 1),             # M[1] = 5: not taken
-    13: (JEZ, 16, 100, 100),         # M[100] = 0: taken
-    14: (MOV | IMM, 13, 0, 0x0BB),   # must be skipped
-    15: (MOV | IMM, 13, 0, 0x0CC),   # must be skipped
-    16: (MOV | IMM, 14, 0, 0x1AA),   # jump target
+    0: (OR, 1, Z, 5),                # M[1] = 5
+    1: (OR, 2, Z, 3),                # M[2] = 3
+    2: (ADD, 4, 1, 0x1FF),           # M[4] = 5 + 511
+    3: (ADD | REG, 3, 1, 2),         # M[3] = 5 + 3
+    4: (SUB | REG, 8, 1, 2),         # M[8] = 5 - 3
+    5: (AND | REG, 5, 1, 2),         # M[5] = 5 & 3
+    6: (OR | REG, 511, 1, 2),        # M[511] = 5 | 3
+    7: (NOT | REG, 6, 0, 2),         # M[6] = ~3
+    8: (NEG | REG, 9, 0, 2),         # M[9] = -3
+    9: (AND, 7, 6, 0x1FF),           # M[7] = M[6] & 511
+    10: (NOP, 1, 1, 2),              # must not change M[1]
+    11: (OR | REG, 12, 3, 511),      # read back two stored results
+    12: (JEZ, 15, 1, Z),             # M[1] = 5: not taken
+    13: (JEZ, 16, Z, 1),             # M[Z] = 0: taken
+    14: (OR, 13, Z, 0x0BB),          # must be skipped
+    15: (OR, 13, Z, 0x0CC),          # must be skipped
+    16: (OR, 14, Z, 0x1AA),          # jump target
 }
 
 
 def encode(instruction):
     op, dest, a, b = instruction
-    return op << 27 | dest << 18 | a << 9 | b
+    return b << 23 | a << 14 | dest << 5 | op
 
 
 # Output pins added to the copy of main: label -> (x, y, width)
-PROBES = {"PC": (430, 430, 9), "OP": (1020, 250, 5), "F1": (1020, 530, 9),
-          "F2": (1020, 710, 9), "F3": (1020, 890, 9), "REG_A": (2680, 1820, 32),
-          "REG_B": (2680, 2570, 32), "ALU": (2410, 910, 32),
-          "MEM_WRITE": (2260, 430, 1), "JUMP": (1620, 10, 1)}
+PROBES = {"PC": (480, 250, 9), "OP": (1020, 250, 5), "F1": (1020, 530, 9),
+          "F2": (1020, 710, 9), "F3": (1020, 890, 9), "REG_A": (2680, 2570, 32),
+          "REG_B": (2680, 1820, 32), "ALU": (2410, 910, 32),
+          "MEM_WRITE": (2250, 240, 1), "PC_JUMP": (180, 90, 1)}
 
 
 def main_test():
     t = Test("main", "main", ["<clk>", "PC[9]", "OP[5]", "F1[9]", "F2[9]", "F3[9]",
-                              "REG_A[32]", "REG_B[32]", "ALU[32]", "MEM_WRITE", "JUMP"], """
-        Whole CPU running a 17-word program: MOV, NOP, AND, XNOR, ADD, SUB, NEG,
+                              "REG_A[32]", "REG_B[32]", "ALU[32]", "MEM_WRITE", "PC_JUMP"], """
+        Whole CPU running a 17-word program: NOT, OR, AND, ADD, NEG, SUB, NOP,
         immediates, reading back stored results, JEZ not taken and JEZ taken. The
         instruction memory cannot be loaded in the original, so in the copy it is
         replaced by a ROM holding the program, and output pins are added. Each
@@ -518,10 +510,10 @@ def main_test():
         op, dest, a_address, b_address = PROGRAM[pc]
         kind, jez = op & 7, op == JEZ
         a, b = memory.get(a_address, 0), memory.get(b_address, 0)
-        operand = b_address if op & IMM else b
-        result = operand if jez else ALU_FUNCTION[kind](a, operand) if kind else DC
+        operand = b if op & REG else b_address
+        result = ALU_FUNCTION[kind](a, operand) if kind else DC
         write = int(not jez and kind != NOP)
-        jump = int(jez and b == 0)
+        jump = int(jez and a == 0)
         # One row per clock half-period; the step starts on a rising edge.
         for half in range(1 if first else 0, 8):
             clk = 0 if half % 2 else 1
@@ -552,9 +544,26 @@ def component(parent, lib, x, y, name, **attributes):
     return c
 
 
+def fix_library_names(root, file):
+    """Match library file names to the real files: Linux is case-sensitive."""
+    actual = {p.name.lower(): p.name for p in ROOT.glob("*.circ")}
+    for lib in root.findall("lib"):
+        desc = lib.get("desc")
+        if desc.startswith("file#"):
+            wanted = desc[5:]
+            if wanted.lower() not in actual:
+                sys.exit(f"{file}.circ loads {wanted}, which does not exist")
+            if actual[wanted.lower()] != wanted:
+                print(f"WARNING: {file}.circ loads '{wanted}' but the file is called "
+                      f"'{actual[wanted.lower()]}'. It will not open on Linux. "
+                      "(Corrected in the test copies only.)")
+                lib.set("desc", "file#" + actual[wanted.lower()])
+
+
 def write_labelled_copies():
     for file in sorted({t.file for t in TESTS}):
         tree = ET.parse(ROOT / f"{file}.circ")
+        fix_library_names(tree.getroot(), file)
         for circuit in tree.getroot().findall("circuit"):
             wanted = dict(LABELS.get((file, circuit.get("name")), {}))
             for c in circuit.findall("comp"):
@@ -573,6 +582,8 @@ def write_cpu_copy():
         shutil.copy(ROOT / f"{file}.circ", CIRCUITS)
     tree = ET.parse(ROOT / "main.circ")
     root = tree.getroot()
+    with contextlib.redirect_stdout(None):      # already warned above
+        fix_library_names(root, "main")
     circuits = {c.get("name"): c for c in root.findall("circuit")}
 
     # Same pins and appearance as RAM_512_BY_32, so it has the same ports.
@@ -590,7 +601,7 @@ def write_cpu_copy():
     component(rom, 0, 200, 300, "Splitter", fanout=9, incoming=9,
               **{f"bit{i}": i for i in range(9)})
     for i in range(9):
-        component(rom, 0, 220, 210 + 10 * i, "Tunnel", label=f"A{i:02d}")
+        component(rom, 0, 220, 210 + 10 * i, "Tunnel", label=f"A{8 - i:02d}")
     memory = component(rom, 5, 200, 290, "ROM", addrWidth=9, dataWidth=32,
                        appearance="logisim_evolution")
     contents = ET.SubElement(memory, "a", name="contents")
@@ -600,7 +611,7 @@ def write_cpu_copy():
     component(rom, 0, 440, 350, "Splitter", fanout=32, incoming=32,
               **{f"bit{i}": i for i in range(32)})
     for i in range(32):
-        component(rom, 0, 460, 30 + 10 * i, "Tunnel", label=f"O{i:02d}")
+        component(rom, 0, 460, 30 + 10 * i, "Tunnel", label=f"O{31 - i:02d}")
 
     cpu = circuits["main"]
     imu = [c for c in cpu.findall("comp") if c.get("name") == "RAM_512_BY_32"
@@ -657,10 +668,13 @@ def run(selected):
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {t.name:22}",
               f"{summary[1]} passed, {summary[2]} failed" if summary else "did not run")
-        if not ok:
+        log = OUT / "logs" / f"{t.name}.log"
+        if ok:
+            log.unlink(missing_ok=True)         # do not keep an outdated failure
+        else:
             detail = result.stdout if summary else result.stdout + result.stderr
-            (OUT / "logs").mkdir(exist_ok=True)
-            (OUT / "logs" / f"{t.name}.log").write_text(detail)
+            log.parent.mkdir(exist_ok=True)
+            log.write_text(detail.replace(f"{ROOT}/", ""))
             print(f"      details: tests/logs/{t.name}.log")
     return failures
 
