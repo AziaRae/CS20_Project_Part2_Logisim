@@ -152,9 +152,7 @@ class Test:
         lines = [f"# {self.name}: " + " ".join(self.purpose.split())]
         lines.append(" ".join(self.columns) + (" <set> <seq>" if sequential else ""))
         for values, s, q, note in self.rows:
-            cells = [v if isinstance(v, str) else format(v, f"0{w}b") if w < 4
-                     else "0x%0*x" % ((w + 3) // 4, v) if w % 4 == 0
-                     else format(v, f"0{w}b")
+            cells = [v if isinstance(v, str) else format(v, f"0{w}b")
                      for v, w in zip(values, self.widths)]
             if sequential:
                 cells += [str(s), str(q)]
