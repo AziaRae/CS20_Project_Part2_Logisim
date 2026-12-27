@@ -1,0 +1,11 @@
+# RAM_ROW_2_BIT_CELL_2: One stored bit. Write 1 and 0, hold when SEL_W=0, output 0 when SEL_R=0, and no change without a rising clock edge.
+D_IN SEL_W SEL_R CLK D_OUT <set> <seq>
+0 0 1 0 0 1 1  # reset value 0
+1 1 1 0 0 1 2  # no edge yet
+1 1 1 1 1 1 3  # write 1
+0 1 1 1 1 1 4  # clock high
+0 0 1 0 1 1 5  # write disabled
+0 0 1 1 1 1 6  # hold
+0 0 0 1 0 1 7  # read disabled
+0 1 1 0 1 1 8  # no edge yet
+0 1 1 1 0 1 9  # write 0

@@ -1,0 +1,6 @@
+# SEQUENCER: 2-to-4 decoder: count 0/1/2/3 activates exactly one of FETCH_INS, FETCH_A, FETCH_B, STORE.
+CNT1 CNT0 STORE FETCH_B FETCH_A FETCH_INS
+0 0 0 0 0 1
+0 1 0 0 1 0
+1 0 0 1 0 0
+1 1 1 0 0 0

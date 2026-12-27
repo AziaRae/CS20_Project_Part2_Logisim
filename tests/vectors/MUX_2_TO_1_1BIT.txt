@@ -1,0 +1,10 @@
+# MUX_2_TO_1_1BIT: Full truth table of the 1-bit 2:1 mux: S=0 gives A0, S=1 gives B0.
+A0 B0 S C0
+0 0 0 0
+0 0 1 0
+0 1 0 0
+0 1 1 1
+1 0 0 1
+1 0 1 0
+1 1 0 1
+1 1 1 1
