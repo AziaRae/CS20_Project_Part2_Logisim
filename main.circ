@@ -30,7 +30,7 @@
   <lib desc="file#ALU32.circ" name="15"/>
   <lib desc="file#RAM_ROW_2.circ" name="16"/>
   <lib desc="file#BIT_EXTENDER.circ" name="17"/>
-  <lib desc="file#pc.circ" name="18"/>
+  <lib desc="file#PC.circ" name="18"/>
   <main name="main"/>
   <options>
     <a name="gateUndefined" val="ignore"/>
